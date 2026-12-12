@@ -3,7 +3,7 @@ import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type { Db } from './db/types';
 import type { Config } from './config';
-import { HttpError, isHttpError } from './lib/errors';
+import { isHttpError } from './lib/errors';
 import { isSecureRequest, parseCookies } from './lib/http';
 import { resolveSession } from './modules/auth/service';
 import { createAuthRouter } from './routes/auth';
@@ -157,9 +157,6 @@ export function createApp({ db, config }: AppDeps): express.Express {
       error: { code: 'internal_error', message: 'Something went wrong. The error was logged.' },
     });
   });
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  void HttpError;
 
   return app;
 }
