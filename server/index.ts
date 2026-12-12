@@ -4,10 +4,18 @@ import { createDb } from './db';
 import { runMigrations } from './db/migrate';
 import { createApp } from './app';
 import { purgeExpiredSessions } from './modules/auth/service';
+import { pruneAccountThrottle } from './lib/loginThrottle';
 
 async function main(): Promise<void> {
+  // Throws when production configuration is missing or weak (SESSION_SECRET).
   const config = buildConfig();
-  const db = await createDb({ databaseUrl: config.databaseUrl, pgliteDir: config.pgliteDir });
+  // Fails closed in production: a missing or unreachable Postgres aborts startup
+  // instead of silently serving from non-durable embedded storage.
+  const db = await createDb({
+    databaseUrl: config.databaseUrl,
+    pgliteDir: config.pgliteDir,
+    requirePostgres: config.requirePostgres,
+  });
 
   const migrations = await runMigrations(db);
   if (migrations.applied.length > 0) {
@@ -19,18 +27,24 @@ async function main(): Promise<void> {
     // eslint-disable-next-line no-console
     console.log(`[cortex] purged ${purged} expired session(s)`);
   }
+  const prunedThrottle = await pruneAccountThrottle(db).catch(() => 0);
+  if (prunedThrottle > 0) {
+    // eslint-disable-next-line no-console
+    console.log(`[cortex] pruned ${prunedThrottle} expired login-throttle record(s)`);
+  }
 
   const app = createApp({ db, config });
   const server: Server = app.listen(config.port, config.host, () => {
     // eslint-disable-next-line no-console
     console.log(
       `[cortex] ${config.appVersion} listening on http://${config.host}:${config.port} ` +
-        `(env=${config.env}, db=${db.kind}${db.durable ? '' : ' [non-durable]'})`,
+        `(env=${config.env}, db=${db.kind}${db.durable ? '' : ' [non-durable]'}, ` +
+        `sessionSecret=${config.sessionSecretSource}, trustProxyHops=${config.trustProxyHops})`,
     );
-    if (!config.databaseUrl) {
+    if (!db.durable) {
       // eslint-disable-next-line no-console
       console.warn(
-        '[cortex] DATABASE_URL is not set — using the embedded database. Data will not survive a redeploy; connect a Postgres database for durable storage.',
+        '[cortex] storage is NOT durable — data will not survive a restart or redeploy. This is development-only: production refuses to start on the embedded database.',
       );
     }
   });

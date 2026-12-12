@@ -25,7 +25,12 @@ export function createApp({ db, config }: AppDeps): express.Express {
   const app = express();
 
   app.disable('x-powered-by');
-  if (config.trustProxy) app.set('trust proxy', 1);
+  // Trust exactly the configured number of proxy hops. Express then takes the
+  // client address from the right-hand side of X-Forwarded-For, so a client that
+  // prepends its own value cannot spoof the address used for rate limiting.
+  if (config.trustProxy && config.trustProxyHops > 0) {
+    app.set('trust proxy', config.trustProxyHops);
+  }
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -84,18 +89,54 @@ export function createApp({ db, config }: AppDeps): express.Express {
     next();
   });
 
-  app.get('/healthz', async (_req, res) => {
+  /**
+   * Liveness/readiness probe.
+   *
+   *   healthy   — the process serves requests and storage is durable.
+   *   degraded  — serving, but storage is the non-durable embedded engine
+   *               (development only; production refuses to start like this).
+   *   unhealthy — the database does not answer; returns HTTP 503 so a platform
+   *               health check stops routing traffic here.
+   *
+   * The payload is deliberately narrow: no secrets, no connection strings and no
+   * raw driver errors (those are redacted at the source in db/index.ts).
+   */
+  app.get('/healthz', async (req, res) => {
+    const startedAt = Date.now();
     let databaseOk = true;
     try {
       await db.query('SELECT 1');
     } catch {
       databaseOk = false;
     }
-    res.status(databaseOk ? 200 : 503).json({
-      status: databaseOk ? 'ok' : 'degraded',
-      database: { engine: db.kind, ok: databaseOk },
-      uptimeSeconds: Math.floor(process.uptime()),
-      secure: isSecureRequest(_req),
+    const databaseLatencyMs = Date.now() - startedAt;
+
+    const status: 'healthy' | 'degraded' | 'unhealthy' = !databaseOk
+      ? 'unhealthy'
+      : db.durable
+        ? 'healthy'
+        : 'degraded';
+
+    res.status(status === 'unhealthy' ? 503 : 200).json({
+      status,
+      app: {
+        status: 'ok',
+        version: config.appVersion,
+        environment: config.env,
+        uptimeSeconds: Math.floor(process.uptime()),
+      },
+      checks: {
+        database: {
+          status: databaseOk ? 'ok' : 'error',
+          engine: db.kind,
+          durable: db.durable,
+          latencyMs: databaseLatencyMs,
+          // A stable code, never the driver message.
+          ...(databaseOk ? {} : { error: 'database_unreachable' }),
+        },
+      },
+      timestamp: new Date().toISOString(),
+      secure: isSecureRequest(req),
     });
   });
 
