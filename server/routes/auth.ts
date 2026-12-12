@@ -8,6 +8,11 @@ import { RateLimiter } from '../lib/rateLimit';
 import { emailField, firstIssue } from '../lib/validation';
 import { recordAudit } from '../lib/audit';
 import {
+  clearAccountThrottle,
+  checkAccountThrottle,
+  registerAccountFailure,
+} from '../lib/loginThrottle';
+import {
   authenticate,
   countUsers,
   createOwner,
@@ -113,8 +118,31 @@ export function createAuthRouter(db: Db, config: Config): Router {
       const parsed = loginSchema.safeParse(req.body);
       if (!parsed.success) throw HttpError.badRequest(firstIssue(parsed.error));
 
+      // Account-based throttle, in addition to the per-IP limiter above. It is
+      // stored in the database, so it is shared by every application instance and
+      // cannot be bypassed by rotating source addresses. The block expires with
+      // the window (15 minutes), so it cannot be used to lock an owner out
+      // permanently.
+      const accountLimit = await checkAccountThrottle(db, parsed.data.email);
+      if (!accountLimit.allowed) {
+        await recordAudit(db, {
+          action: 'auth.login',
+          outcome: 'failure',
+          actorEmail: parsed.data.email,
+          ip: clientIp(req),
+          userAgent: userAgent(req),
+          metadata: { reason: 'account_throttled' },
+        });
+        res.setHeader('Retry-After', String(accountLimit.retryAfterSeconds));
+        throw HttpError.tooManyRequests(
+          'Too many failed sign-in attempts for this account. Try again later.',
+          accountLimit.retryAfterSeconds,
+        );
+      }
+
       const user = await authenticate(db, parsed.data.email, parsed.data.password);
       if (!user) {
+        const failure = await registerAccountFailure(db, parsed.data.email);
         await recordAudit(db, {
           action: 'auth.login',
           outcome: 'failure',
@@ -123,9 +151,17 @@ export function createAuthRouter(db: Db, config: Config): Router {
           userAgent: userAgent(req),
           metadata: { reason: 'invalid_credentials' },
         });
+        if (!failure.allowed) {
+          res.setHeader('Retry-After', String(failure.retryAfterSeconds));
+          throw HttpError.tooManyRequests(
+            'Too many failed sign-in attempts for this account. Try again later.',
+            failure.retryAfterSeconds,
+          );
+        }
         throw new HttpError(401, 'invalid_credentials', 'Email or password is incorrect');
       }
 
+      await clearAccountThrottle(db, parsed.data.email).catch(() => undefined);
       loginLimiter.reset(`login:${ip}`);
       const { token } = await createSession(db, user.id, {
         ip: clientIp(req),

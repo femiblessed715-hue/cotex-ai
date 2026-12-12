@@ -45,8 +45,12 @@ export async function readIdentity(db: Db): Promise<IdentitySettings> {
 export function createSettingsRouter(db: Db): Router {
   const router = Router();
 
+  // Settings are administrative data: reading them requires an authenticated
+  // owner/admin, matching the write path. Unauthenticated requests get 401 and
+  // other roles get 403 from requireRole.
   router.get(
     '/',
+    requireRole('owner', 'admin'),
     asyncHandler(async (_req, res) => {
       res.json({ identity: await readIdentity(db) });
     }),
