@@ -68,9 +68,9 @@ export function resolvePgConnection(
   return { connectionString, ssl: false };
 }
 
-async function createPostgresDb(url: string): Promise<Db> {
+async function createPostgresDb(url: string, caCert?: string | null): Promise<Db> {
   const { Pool } = require('pg') as typeof import('pg');
-  const resolved = resolvePgConnection(url, { caCert: process.env.SUPABASE_DB_CA_CERT });
+  const resolved = resolvePgConnection(url, { caCert });
   const pool = new Pool({
     connectionString: resolved.connectionString,
     ssl: resolved.ssl,
@@ -185,17 +185,31 @@ export interface CreateDbOptions {
 
 export async function createDb(options: CreateDbOptions): Promise<Db> {
   if (options.databaseUrl) {
-    try {
-      return await createPostgresDb(options.databaseUrl);
-    } catch (error) {
-      // A misconfigured or unreachable database must not crash-loop the whole app:
-      // fall back to the embedded engine, state it loudly, and let the dashboard
-      // show that storage is not durable until the connection is fixed.
-      // eslint-disable-next-line no-console
-      console.error(
-        `[cortex] could not connect to DATABASE_URL (${error instanceof Error ? error.message : String(error)}); falling back to the embedded database, which is NOT durable.`,
-      );
+    // Try the provider CA first (full verification), then encrypted-without-CA
+    // (libpq `require` semantics) before giving up on the managed database.
+    const caCert = process.env.SUPABASE_DB_CA_CERT;
+    const attempts: Array<string | null> = caCert ? [caCert, null] : [null];
+    let lastError: unknown;
+
+    for (const ca of attempts) {
+      try {
+        return await createPostgresDb(options.databaseUrl, ca);
+      } catch (error) {
+        lastError = error;
+        // eslint-disable-next-line no-console
+        console.error(
+          `[cortex] DATABASE_URL connection attempt failed (${error instanceof Error ? error.message : String(error)}).`,
+        );
+      }
     }
+
+    // A misconfigured or unreachable database must not crash-loop the whole app:
+    // fall back to the embedded engine, state it loudly, and let the dashboard
+    // show that storage is not durable until the connection is fixed.
+    // eslint-disable-next-line no-console
+    console.error(
+      `[cortex] falling back to the embedded database, which is NOT durable. Reason: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+    );
   }
   return createEmbeddedDb(options.pgliteDir ?? ':memory:');
 }

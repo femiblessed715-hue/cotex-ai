@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildConfig, type Config } from '../server/config';
-import { createDb } from '../server/db';
+import { createDb, resolvePgConnection } from '../server/db';
 import { runMigrations } from '../server/db/migrate';
 import { createApp } from '../server/app';
 import type { Db } from '../server/db/types';
@@ -244,5 +244,34 @@ describe('sessions', () => {
 
     const afterRevoke = await call('/api/auth/me', { cookie: ownerCookie });
     expect(afterRevoke.status).toBe(401);
+  });
+});
+
+describe('postgres connection TLS handling', () => {
+  it('strips sslmode so pg cannot force verify-full against a provider CA', () => {
+    const resolved = resolvePgConnection(
+      'postgresql://user:pass@db.example.com:5432/postgres?sslmode=require&application_name=cortex',
+    );
+    expect(resolved.connectionString).not.toContain('sslmode');
+    expect(resolved.connectionString).toContain('application_name=cortex');
+    expect(resolved.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
+  it('verifies against a configured CA certificate, including escaped newlines', () => {
+    const ca = '-----BEGIN CERTIFICATE-----\\nMIIB\\n-----END CERTIFICATE-----';
+    const resolved = resolvePgConnection('postgresql://u:p@db.supabase.co:5432/postgres?sslmode=require', {
+      caCert: ca,
+    });
+    expect(resolved.ssl).toMatchObject({ rejectUnauthorized: true });
+    expect((resolved.ssl as { ca?: string }).ca).toContain('\nMIIB\n');
+  });
+
+  it('keeps strict verification for verify-full and disables TLS on sslmode=disable', () => {
+    expect(
+      resolvePgConnection('postgresql://u:p@db.example.com:5432/postgres?sslmode=verify-full').ssl,
+    ).toEqual({ rejectUnauthorized: true });
+    expect(
+      resolvePgConnection('postgresql://u:p@localhost:5432/postgres?sslmode=disable').ssl,
+    ).toBe(false);
   });
 });
