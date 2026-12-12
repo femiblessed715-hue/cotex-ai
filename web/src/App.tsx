@@ -18,7 +18,7 @@ interface NavItem {
 const NAV: NavItem[] = [
   { id: 'overview', label: 'Overview', description: 'System, WhatsApp and AI status' },
   { id: 'sessions', label: 'Active sessions', description: 'Signed-in devices' },
-  { id: 'settings', label: 'Assistant settings', description: 'Identity and personality' },
+  { id: 'settings', label: 'Assistant settings', description: 'Identity and personality', roles: ['owner', 'admin'] },
   { id: 'audit', label: 'Audit log', description: 'Security events', roles: ['owner', 'admin'] },
 ];
 

@@ -84,7 +84,11 @@ describe('health and setup', () => {
   it('reports health without authentication', async () => {
     const response = await call('/healthz');
     expect(response.status).toBe(200);
-    expect(response.body?.status).toBe('ok');
+    // The embedded test database is not durable, so the probe reports `degraded`
+    // rather than claiming full health.
+    expect(response.body?.status).toBe('degraded');
+    expect(response.body?.checks?.database?.status).toBe('ok');
+    expect(response.body?.checks?.database?.durable).toBe(false);
   });
 
   it('requires first-run setup before any account exists', async () => {
