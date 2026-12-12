@@ -12,14 +12,71 @@ function needsSsl(url: string): boolean {
   return false;
 }
 
+/** A PEM CA certificate pasted into an env var may contain literal "\\n" escapes. */
+function normalizeCa(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  const text = value.includes('\\n') ? value.replace(/\\n/g, '\n') : value;
+  return text.includes('BEGIN CERTIFICATE') ? text : undefined;
+}
+
+export interface PgConnectionConfig {
+  connectionString: string;
+  ssl: false | { rejectUnauthorized: boolean; ca?: string };
+}
+
+/**
+ * Builds a pg connection config that respects the TLS intent of the URL.
+ *
+ * `pg` treats `sslmode=require` as `verify-full`, which fails against managed
+ * Postgres providers that use their own CA ("self-signed certificate in
+ * certificate chain"). We therefore strip the SSL query parameters (they would
+ * otherwise override this explicit config) and map the mode ourselves:
+ *   - `disable`/`allow`      → no TLS
+ *   - a CA cert is available → TLS with full verification against that CA
+ *   - `verify-full`/`verify-ca` → TLS with system CA verification
+ *   - `require`/`prefer`     → encrypted TLS (libpq semantics: CA not verified)
+ */
+export function resolvePgConnection(
+  url: string,
+  options: { caCert?: string | null } = {},
+): PgConnectionConfig {
+  let connectionString = url;
+  let sslmode: string | null = null;
+
+  try {
+    const parsed = new URL(url);
+    sslmode = parsed.searchParams.get('sslmode');
+    for (const key of ['sslmode', 'ssl', 'sslrootcert', 'sslcert', 'sslkey', 'uselibpqcompat']) {
+      parsed.searchParams.delete(key);
+    }
+    connectionString = parsed.toString();
+  } catch {
+    // Not a parseable URL: leave it untouched and rely on the host heuristic below.
+  }
+
+  const mode = (sslmode ?? '').toLowerCase();
+  const ca = normalizeCa(options.caCert);
+
+  if (mode === 'disable' || mode === 'allow') return { connectionString, ssl: false };
+  if (ca) return { connectionString, ssl: { ca, rejectUnauthorized: true } };
+  if (mode === 'verify-full' || mode === 'verify-ca') {
+    return { connectionString, ssl: { rejectUnauthorized: true } };
+  }
+  if (mode === 'require' || mode === 'prefer' || needsSsl(connectionString)) {
+    return { connectionString, ssl: { rejectUnauthorized: false } };
+  }
+  return { connectionString, ssl: false };
+}
+
 async function createPostgresDb(url: string): Promise<Db> {
   const { Pool } = require('pg') as typeof import('pg');
+  const resolved = resolvePgConnection(url, { caCert: process.env.SUPABASE_DB_CA_CERT });
   const pool = new Pool({
-    connectionString: url,
+    connectionString: resolved.connectionString,
+    ssl: resolved.ssl,
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: needsSsl(url) ? { rejectUnauthorized: false } : undefined,
   });
 
   // Fail fast on a bad connection string instead of surfacing it on first request.
@@ -128,7 +185,17 @@ export interface CreateDbOptions {
 
 export async function createDb(options: CreateDbOptions): Promise<Db> {
   if (options.databaseUrl) {
-    return createPostgresDb(options.databaseUrl);
+    try {
+      return await createPostgresDb(options.databaseUrl);
+    } catch (error) {
+      // A misconfigured or unreachable database must not crash-loop the whole app:
+      // fall back to the embedded engine, state it loudly, and let the dashboard
+      // show that storage is not durable until the connection is fixed.
+      // eslint-disable-next-line no-console
+      console.error(
+        `[cortex] could not connect to DATABASE_URL (${error instanceof Error ? error.message : String(error)}); falling back to the embedded database, which is NOT durable.`,
+      );
+    }
   }
   return createEmbeddedDb(options.pgliteDir ?? ':memory:');
 }
