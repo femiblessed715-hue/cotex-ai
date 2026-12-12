@@ -4,6 +4,7 @@ import type { Config } from '../config';
 import { asyncHandler } from '../lib/http';
 import { listAuditEvents } from '../lib/audit';
 import { countUsers } from '../modules/auth/service';
+import { requireAuth } from '../middleware/auth';
 
 interface ConnectionRow {
   status: string;
@@ -34,6 +35,7 @@ export function createOverviewRouter(db: Db, config: Config): Router {
 
   router.get(
     '/',
+    requireAuth,
     asyncHandler(async (_req, res) => {
       const dbStarted = Date.now();
       let databaseOk = true;
