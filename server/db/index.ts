@@ -178,38 +178,78 @@ async function createEmbeddedDb(dir: string): Promise<Db> {
   return db;
 }
 
+/**
+ * Removes credentials and host details from a driver error before it is logged.
+ * `pg` messages can embed the full connection string, so nothing raw reaches the
+ * logs, the health endpoint or an HTTP response.
+ */
+export function redactConnectionError(message: string): string {
+  return message
+    .replace(/postgres(?:ql)?:\/\/[^\s'"<>]+/gi, 'postgres://[redacted]')
+    .replace(/password\s*=\s*\S+/gi, 'password=[redacted]')
+    .replace(/\buser\s*=\s*\S+/gi, 'user=[redacted]')
+    .replace(/\bhost\s*=\s*\S+/gi, 'host=[redacted]')
+    .replace(/\bport\s*=\s*\S+/gi, 'port=[redacted]')
+    .replace(/\bdatabase\s*=\s*\S+/gi, 'database=[redacted]');
+}
+
 export interface CreateDbOptions {
   databaseUrl?: string | null;
   pgliteDir?: string;
+  /**
+   * When true the embedded engine is never used: a missing or unreachable
+   * Postgres configuration aborts startup instead of silently running on
+   * non-durable storage. Enabled automatically for production.
+   */
+  requirePostgres?: boolean;
 }
 
 export async function createDb(options: CreateDbOptions): Promise<Db> {
-  if (options.databaseUrl) {
-    // Try the provider CA first (full verification), then encrypted-without-CA
-    // (libpq `require` semantics) before giving up on the managed database.
-    const caCert = process.env.SUPABASE_DB_CA_CERT;
-    const attempts: Array<string | null> = caCert ? [caCert, null] : [null];
-    let lastError: unknown;
+  const requirePostgres = options.requirePostgres === true;
 
-    for (const ca of attempts) {
-      try {
-        return await createPostgresDb(options.databaseUrl, ca);
-      } catch (error) {
-        lastError = error;
-        // eslint-disable-next-line no-console
-        console.error(
-          `[cortex] DATABASE_URL connection attempt failed (${error instanceof Error ? error.message : String(error)}).`,
-        );
-      }
+  if (!options.databaseUrl) {
+    if (requirePostgres) {
+      throw new Error(
+        'DATABASE_URL is not set. In production CORTEX refuses to start on the embedded database, whose storage is not durable. Configure DATABASE_URL with the Postgres (Supabase) connection string and restart.',
+      );
     }
+    return createEmbeddedDb(options.pgliteDir ?? ':memory:');
+  }
 
-    // A misconfigured or unreachable database must not crash-loop the whole app:
-    // fall back to the embedded engine, state it loudly, and let the dashboard
-    // show that storage is not durable until the connection is fixed.
-    // eslint-disable-next-line no-console
-    console.error(
-      `[cortex] falling back to the embedded database, which is NOT durable. Reason: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
+  // Try the provider CA first (full verification), then encrypted-without-CA
+  // (libpq `require` semantics) before giving up on the managed database.
+  const caCert = process.env.SUPABASE_DB_CA_CERT;
+  const attempts: Array<string | null> = caCert ? [caCert, null] : [null];
+  let lastError: unknown;
+
+  for (const ca of attempts) {
+    try {
+      return await createPostgresDb(options.databaseUrl, ca);
+    } catch (error) {
+      lastError = error;
+      // eslint-disable-next-line no-console
+      console.error(
+        `[cortex] DATABASE_URL connection attempt failed (${redactConnectionError(
+          error instanceof Error ? error.message : String(error),
+        )}).`,
+      );
+    }
+  }
+
+  const reason = redactConnectionError(
+    lastError instanceof Error ? lastError.message : String(lastError),
+  );
+
+  if (requirePostgres) {
+    // Fail closed: never serve a production deployment from non-durable storage.
+    throw new Error(
+      `PostgreSQL is unreachable (${reason}). CORTEX refuses to start on the embedded database in production because its storage does not survive a restart. Fix DATABASE_URL connectivity (and SUPABASE_DB_CA_CERT if TLS verification is required), then restart.`,
     );
   }
+
+  // eslint-disable-next-line no-console
+  console.error(
+    `[cortex] falling back to the embedded database, which is NOT durable (development only). Reason: ${reason}`,
+  );
   return createEmbeddedDb(options.pgliteDir ?? ':memory:');
 }
