@@ -4,6 +4,7 @@ import type { Db } from '../db/types';
 import { asyncHandler, clientIp, userAgent } from '../lib/http';
 import { HttpError } from '../lib/errors';
 import { recordAudit } from '../lib/audit';
+import { firstIssue, issuePath } from '../lib/validation';
 import { requireRole } from '../middleware/auth';
 
 export const IDENTITY_SETTINGS_KEY = 'identity';
@@ -58,10 +59,7 @@ export function createSettingsRouter(db: Db): Router {
       if (!req.user) throw HttpError.unauthorized();
       const parsed = identitySchema.safeParse(req.body);
       if (!parsed.success) {
-        const issue = parsed.error.issues[0];
-        throw HttpError.badRequest(issue?.message ?? 'Invalid settings', {
-          path: issue?.path.join('.'),
-        });
+        throw HttpError.badRequest(firstIssue(parsed.error), { path: issuePath(parsed.error) });
       }
 
       await db.query(

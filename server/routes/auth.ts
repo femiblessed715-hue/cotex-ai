@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import { asyncHandler, clientIp, userAgent } from '../lib/http';
 import { HttpError } from '../lib/errors';
 import { RateLimiter } from '../lib/rateLimit';
+import { emailField, firstIssue } from '../lib/validation';
 import { recordAudit } from '../lib/audit';
 import {
   authenticate,
@@ -17,19 +18,14 @@ import {
 
 const setupSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(80),
-  email: z.string().trim().email('Enter a valid email address').max(254),
+  email: emailField,
   password: z.string().min(12, 'Use at least 12 characters').max(200),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email('Enter a valid email address').max(254),
+  email: emailField,
   password: z.string().min(1, 'Password is required').max(200),
 });
-
-function firstIssue(error: z.ZodError): string {
-  const issue = error.issues[0];
-  return issue?.message ?? 'Invalid request';
-}
 
 function setSessionCookie(res: Response, config: Config, token: string): void {
   res.cookie(config.sessionCookieName, token, {

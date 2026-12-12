@@ -114,7 +114,12 @@ export function createApp({ db, config }: AppDeps): express.Express {
     app.use(express.static(config.publicDir, { index: false, maxAge: '1h' }));
   }
 
-  app.get('*', (req: Request, res: Response) => {
+  // SPA fallback: every non-API GET renders the dashboard shell.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      next();
+      return;
+    }
     if (fs.existsSync(indexHtml)) {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(indexHtml);
