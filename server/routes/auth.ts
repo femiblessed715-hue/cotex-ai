@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import type { Db } from '../db/types';
 import type { Config } from '../config';
@@ -31,7 +31,7 @@ function firstIssue(error: z.ZodError): string {
   return issue?.message ?? 'Invalid request';
 }
 
-function setSessionCookie(res: Parameters<typeof asyncHandler>[0] extends never ? never : any, config: Config, token: string): void {
+function setSessionCookie(res: Response, config: Config, token: string): void {
   res.cookie(config.sessionCookieName, token, {
     httpOnly: true,
     sameSite: 'lax',
