@@ -22,7 +22,8 @@ export function createSessionsRouter(db: Db, config: Config): Router {
     '/:publicId',
     asyncHandler(async (req, res) => {
       if (!req.user) throw HttpError.unauthorized();
-      const publicId = req.params.publicId;
+      const rawId = req.params.publicId;
+      const publicId = Array.isArray(rawId) ? (rawId[0] ?? '') : rawId;
 
       const owned = await db.query<{ public_id: string }>(
         'SELECT public_id FROM sessions WHERE public_id = $1 AND user_id = $2',
