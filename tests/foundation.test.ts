@@ -67,7 +67,9 @@ beforeAll(async () => {
 
   const app = createApp({ db, config });
   await new Promise<void>((resolve) => {
-    server = app.listen(0, '127.0.0.1', () => resolve());
+    // Bind all interfaces so the same code path is exercised as in production
+    // (the container proxy reaches the app over 0.0.0.0:$PORT).
+    server = app.listen(0, '0.0.0.0', () => resolve());
   });
   const address = server.address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${address.port}`;
