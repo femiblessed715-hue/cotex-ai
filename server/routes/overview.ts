@@ -44,7 +44,8 @@ export function createOverviewRouter(db: Db, config: Config): Router {
         await db.query('SELECT 1');
       } catch (error) {
         databaseOk = false;
-        databaseError = (error as Error).message;
+        // Never surface the driver message: it can embed the connection string.
+        databaseError = 'database_unreachable';
       }
       const databaseLatencyMs = Date.now() - dbStarted;
 
