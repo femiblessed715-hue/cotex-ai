@@ -39,11 +39,14 @@ export function parseCookies(header: string | undefined): Record<string, string>
 }
 
 export function clientIp(req: Request): string | null {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length > 0) {
-    return forwarded.split(',')[0]!.trim();
-  }
-  return req.ip ?? null;
+  // `req.ip` is computed by Express using the configured `trust proxy` hop count,
+  // so X-Forwarded-For is only believed when a proxy we control actually appended
+  // to it. Reading the raw header here would let any client choose the address
+  // that rate limits and audit records are keyed on.
+  const ip = req.ip ?? req.socket.remoteAddress ?? null;
+  if (!ip) return null;
+  // Normalise IPv4-mapped IPv6 (::ffff:127.0.0.1) so one client keeps one key.
+  return ip.startsWith('::ffff:') ? ip.slice('::ffff:'.length) : ip;
 }
 
 export function userAgent(req: Request): string | null {
@@ -52,5 +55,8 @@ export function userAgent(req: Request): string | null {
 }
 
 export function isSecureRequest(req: Request): boolean {
-  return req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (req.secure) return true;
+  // Only honour the forwarded scheme when a proxy hop is actually trusted.
+  const trustProxy = Boolean(req.app?.get('trust proxy'));
+  return trustProxy && req.headers['x-forwarded-proto'] === 'https';
 }

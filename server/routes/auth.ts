@@ -109,6 +109,7 @@ export function createAuthRouter(db: Db, config: Config): Router {
           userAgent: userAgent(req),
           metadata: { reason: 'rate_limited' },
         });
+        res.setHeader('Retry-After', String(limit.retryAfterSeconds));
         throw HttpError.tooManyRequests(
           'Too many sign-in attempts. Please wait before trying again.',
           limit.retryAfterSeconds,
