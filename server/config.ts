@@ -142,7 +142,9 @@ function resolveSessionSecret(input: {
     return { secret: configured, source: 'environment' };
   }
 
-  const fileSecret = readOrCreateFileSecret(path.join(path.dirname(input.pgliteDir), '.session-secret'));
+  // Local development only: the fallback secret is created inside the PGlite data
+  // directory (never in a container's root path) so sessions survive a restart.
+  const fileSecret = readOrCreateFileSecret(path.join(input.pgliteDir, '.session-secret'));
   // eslint-disable-next-line no-console
   console.warn(
     '[cortex] SESSION_SECRET is not set — using a local development secret. This fallback is never used when NODE_ENV=production.',
