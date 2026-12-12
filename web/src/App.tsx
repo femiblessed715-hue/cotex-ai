@@ -22,7 +22,7 @@ const NAV: NavItem[] = [
   { id: 'audit', label: 'Audit log', description: 'Security events', roles: ['owner', 'admin'] },
 ];
 
-export function App(): React.JSX.Element {
+export function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [view, setView] = useState<View>('overview');

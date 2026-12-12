@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, api, type OverviewResponse, type SessionUser } from '../api';
 
 function formatUptime(seconds: number): string {
@@ -18,11 +18,11 @@ function formatTime(value: string | null): string {
   return date.toLocaleString();
 }
 
-function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'idle'; children: React.ReactNode }) {
+function Pill({ tone, children }: { tone: 'ok' | 'warn' | 'bad' | 'idle'; children: ReactNode }) {
   return <span className={`pill pill--${tone}`}>{children}</span>;
 }
 
-export function OverviewPage({ user }: { user: SessionUser }): React.JSX.Element {
+export function OverviewPage({ user }: { user: SessionUser }) {
   const [data, setData] = useState<OverviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);

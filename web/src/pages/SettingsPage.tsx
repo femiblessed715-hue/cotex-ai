@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, api, type IdentitySettings, type SessionUser } from '../api';
 
 const PERSONALITIES: IdentitySettings['personality'][] = ['professional', 'friendly', 'concise', 'mentor'];
 const LANGUAGES: IdentitySettings['responseLanguage'][] = ['auto', 'en', 'fr', 'es', 'pt', 'ar', 'yo', 'ha', 'ig'];
 
-export function SettingsPage({ user }: { user: SessionUser }): React.JSX.Element {
+export function SettingsPage({ user }: { user: SessionUser }) {
   const [identity, setIdentity] = useState<IdentitySettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -32,7 +32,7 @@ export function SettingsPage({ user }: { user: SessionUser }): React.JSX.Element
     setSaved(false);
   };
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!identity) return;
     setBusy(true);

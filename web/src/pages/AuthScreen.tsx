@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { ApiError, api, type SessionUser } from '../api';
 
 interface AuthScreenProps {
@@ -6,7 +6,7 @@ interface AuthScreenProps {
   onAuthenticated: (user: SessionUser) => void;
 }
 
-export function AuthScreen({ mode, onAuthenticated }: AuthScreenProps): React.JSX.Element {
+export function AuthScreen({ mode, onAuthenticated }: AuthScreenProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -15,7 +15,7 @@ export function AuthScreen({ mode, onAuthenticated }: AuthScreenProps): React.JS
 
   const isSetup = mode === 'setup';
 
-  const submit = async (event: React.FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);

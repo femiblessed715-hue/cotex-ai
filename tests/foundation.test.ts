@@ -62,7 +62,7 @@ beforeAll(async () => {
     secureCookies: false,
     sessionTtlHours: 2,
     trustProxy: false,
-    publicDir: path.resolve(__dirname, '..', 'public'),
+    publicDir: path.resolve(process.cwd(), 'public'),
   });
 
   const app = createApp({ db, config });

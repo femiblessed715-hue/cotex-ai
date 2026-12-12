@@ -31,7 +31,7 @@ function describeAgent(userAgent: string | null): string {
   return `${browser} on ${os}`;
 }
 
-export function SessionsPage(): React.JSX.Element {
+export function SessionsPage() {
   const [sessions, setSessions] = useState<SessionView[] | null>(null);
   const [ttlHours, setTtlHours] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
