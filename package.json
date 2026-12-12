@@ -1,0 +1,19 @@
+{
+  "name": "cortex-ai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CORTEX AI — Intelligence Behind Every Conversation",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "tsx watch server/index.ts",
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build",
+    "start": "node dist/server/index.js",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit"
+  }
+}
